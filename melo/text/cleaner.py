@@ -1,36 +1,31 @@
-from . import chinese, japanese, english, chinese_mix, korean, french, spanish
-from . import cleaned_text_to_sequence
-import copy
 
-language_module_map = {"ZH": chinese, "JP": japanese, "EN": english, 'ZH_MIX_EN': chinese_mix, 'KR': korean,
-                    'FR': french, 'SP': spanish, 'ES': spanish}
-
-
-def clean_text(text, language):
-    language_module = language_module_map[language]
-    norm_text = language_module.text_normalize(text)
-    phones, tones, word2ph = language_module.g2p(norm_text)
-    return norm_text, phones, tones, word2ph
-
-
-def clean_text_bert(text, language, device=None):
-    language_module = language_module_map[language]
-    norm_text = language_module.text_normalize(text)
-    phones, tones, word2ph = language_module.g2p(norm_text)
-    
-    word2ph_bak = copy.deepcopy(word2ph)
-    for i in range(len(word2ph)):
-        word2ph[i] = word2ph[i] * 2
-    word2ph[0] += 1
-    bert = language_module.get_bert_feature(norm_text, word2ph, device=device)
-    
-    return norm_text, phones, tones, word2ph_bak, bert
-
-
-def text_to_sequence(text, language):
-    norm_text, phones, tones, word2ph = clean_text(text, language)
-    return cleaned_text_to_sequence(phones, tones, language)
-
-
-if __name__ == "__main__":
-    pass
+# KR-only cleaner that returns (norm_text, phones, tones, word2ph)
+import re
+def _kr_g2p_tokens(text: str):
+    try:
+        from g2pkk import G2p
+        g2p = G2p(); ph = g2p(text)
+        return [t for t in re.split(r"\s+", ph.strip()) if t]
+    except Exception:
+        return [ch for ch in text if not ch.isspace()]
+def clean_text(text: str, language: str = 'KR'):
+    lang = (language or '').upper()
+    if lang in ('KR','KO','KOREAN'):
+        try:
+            from . import korean as _kr
+            if hasattr(_kr, "clean_text"):
+                out = _kr.clean_text(text)
+                if isinstance(out, (list, tuple)) and len(out) == 4:
+                    return out
+        except Exception:
+            pass
+        norm = (text or "").strip()
+        phones = _kr_g2p_tokens(norm)
+        tones  = ['0'] * len(phones)
+        word2ph = [len(phones)] if phones else [0]
+        return norm, ' '.join(phones), ' '.join(tones), word2ph
+    norm = (text or "").strip()
+    phones = [ch for ch in norm if not ch.isspace()]
+    tones  = ['0'] * len(phones)
+    word2ph = [len(phones)] if phones else [0]
+    return norm, ' '.join(phones), ' '.join(tones), word2ph
